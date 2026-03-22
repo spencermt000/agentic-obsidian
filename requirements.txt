@@ -1,0 +1,11 @@
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+pydantic>=2.5.0
+mcp>=1.0.0
+anthropic>=0.80.0
+openai>=1.50.0
+google-genai>=1.0.0
+ollama>=0.4.0
+sentence-transformers>=3.0.0
+sqlite-vec>=0.1.0
+apsw>=3.40.0

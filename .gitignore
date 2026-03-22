@@ -1,0 +1,33 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Database
+nexus/nexus.db
+nexus/nexus.db-wal
+nexus/nexus.db-shm
+
+# Frontend
+nexus/frontend/node_modules/
+nexus/frontend/dist/
+
+# Secrets
+.env
+.env.local
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Embedding model cache (downloaded on first run)
+# Stored in ~/.cache/huggingface/ by default
+
+# Claude Code
+.claude/
+CLAUDE.md
