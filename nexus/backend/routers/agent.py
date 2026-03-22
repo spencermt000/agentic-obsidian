@@ -30,7 +30,7 @@ class LLMConfig(BaseModel):
     provider: str | None = None
     model: str | None = None
     api_key: str | None = None
-    ollama_base_url: str | None = None
+    base_url: str | None = None
 
 
 # --- Settings ---
@@ -52,7 +52,7 @@ def get_settings():
 def update_settings(body: LLMConfig):
     settings_svc.set_llm_config(
         provider=body.provider, model=body.model,
-        api_key=body.api_key, ollama_base_url=body.ollama_base_url,
+        api_key=body.api_key, base_url=body.base_url,
     )
     return get_settings()
 
@@ -162,7 +162,7 @@ def chat_endpoint(body: ChatMessage):
             api_key=config["api_key"],
             conversation_history=history,
             active_block_id=body.active_block_id,
-            base_url=config.get("ollama_base_url", "http://localhost:11434"),
+            base_url=config.get("base_url", ""),
         )
     except Exception as e:
         raise HTTPException(500, f"Agent error: {str(e)}")

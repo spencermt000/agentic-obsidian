@@ -2,8 +2,17 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { api } from '../lib/api'
 import { useAppStore } from '../stores/appStore'
 
+const PROVIDERS = [
+  { value: 'anthropic', label: 'Anthropic (Claude)', needsKey: true, placeholder: 'claude-sonnet-4-20250514' },
+  { value: 'openai', label: 'OpenAI (GPT)', needsKey: true, placeholder: 'gpt-4o' },
+  { value: 'gemini', label: 'Google (Gemini)', needsKey: true, placeholder: 'gemini-2.5-flash' },
+  { value: 'ollama', label: 'Ollama (Local)', needsKey: false, placeholder: 'llama3.1', defaultUrl: 'http://localhost:11434' },
+  { value: 'lmstudio', label: 'LM Studio (Local)', needsKey: false, placeholder: '(loaded model)', defaultUrl: 'http://localhost:1234/v1' },
+  { value: 'openai_compatible', label: 'OpenAI-Compatible (vLLM, LocalAI, etc.)', needsKey: false, placeholder: '', defaultUrl: 'http://localhost:8080/v1' },
+]
+
 function SettingsModal({ onClose }) {
-  const [settings, setSettings] = useState({ provider: 'ollama', model: '', api_key: '', ollama_base_url: 'http://localhost:11434' })
+  const [settings, setSettings] = useState({ provider: 'ollama', model: '', api_key: '', base_url: '' })
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -11,16 +20,20 @@ function SettingsModal({ onClose }) {
       provider: s.provider || 'ollama',
       model: s.model || '',
       api_key: '',
-      ollama_base_url: s.ollama_base_url || 'http://localhost:11434',
+      base_url: s.base_url || '',
     }))
   }, [])
+
+  const currentProvider = PROVIDERS.find((p) => p.value === settings.provider) || PROVIDERS[3]
+  const needsKey = currentProvider.needsKey
+  const needsUrl = !needsKey // local providers need a URL
 
   const handleSave = async () => {
     setSaving(true)
     const data = { provider: settings.provider }
     if (settings.model) data.model = settings.model
     if (settings.api_key) data.api_key = settings.api_key
-    if (settings.ollama_base_url) data.ollama_base_url = settings.ollama_base_url
+    if (settings.base_url) data.base_url = settings.base_url
     await api.updateAgentSettings(data)
     setSaving(false)
     onClose()
@@ -36,21 +49,18 @@ function SettingsModal({ onClose }) {
           <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>Provider</label>
           <select value={settings.provider} onChange={(e) => setSettings({ ...settings, provider: e.target.value })}
             className="w-full text-sm px-2 py-1.5 rounded" style={{ background: '#1e1e2e', color: '#cdd6f4', border: '1px solid #313244' }}>
-            <option value="anthropic">Anthropic (Claude)</option>
-            <option value="openai">OpenAI (GPT)</option>
-            <option value="gemini">Google (Gemini)</option>
-            <option value="ollama">Ollama (Local)</option>
+            {PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </select>
         </div>
 
         <div>
-          <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>Model (optional, uses default)</label>
+          <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>Model {needsUrl ? '(leave empty to use loaded model)' : '(optional)'}</label>
           <input value={settings.model} onChange={(e) => setSettings({ ...settings, model: e.target.value })}
-            placeholder={settings.provider === 'anthropic' ? 'claude-sonnet-4-20250514' : settings.provider === 'openai' ? 'gpt-4o' : settings.provider === 'gemini' ? 'gemini-2.5-flash' : 'llama3.1'}
+            placeholder={currentProvider.placeholder}
             className="w-full text-sm px-2 py-1.5 rounded" style={{ background: '#1e1e2e', color: '#cdd6f4', border: '1px solid #313244' }} />
         </div>
 
-        {settings.provider !== 'ollama' && (
+        {needsKey && (
           <div>
             <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>API Key</label>
             <input type="password" value={settings.api_key} onChange={(e) => setSettings({ ...settings, api_key: e.target.value })}
@@ -58,10 +68,11 @@ function SettingsModal({ onClose }) {
           </div>
         )}
 
-        {settings.provider === 'ollama' && (
+        {needsUrl && (
           <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>Ollama URL</label>
-            <input value={settings.ollama_base_url} onChange={(e) => setSettings({ ...settings, ollama_base_url: e.target.value })}
+            <label className="block text-xs font-medium mb-1" style={{ color: '#6c7086' }}>Server URL</label>
+            <input value={settings.base_url} onChange={(e) => setSettings({ ...settings, base_url: e.target.value })}
+              placeholder={currentProvider.defaultUrl}
               className="w-full text-sm px-2 py-1.5 rounded" style={{ background: '#1e1e2e', color: '#cdd6f4', border: '1px solid #313244' }} />
           </div>
         )}

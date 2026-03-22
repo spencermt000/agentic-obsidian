@@ -22,6 +22,9 @@ export const api = {
   updateBlock: (id, data) => request(`/blocks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteBlock: (id) => request(`/blocks/${id}`, { method: 'DELETE' }),
   getBacklinks: (id) => request(`/blocks/${id}/backlinks`),
+  assembleBlocks: (blockIds, title = '') => request('/blocks/assemble', {
+    method: 'POST', body: JSON.stringify({ block_ids: blockIds, title })
+  }),
 
   // Search
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),

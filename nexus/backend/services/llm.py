@@ -136,12 +136,23 @@ def chat_anthropic(messages: list[LLMMessage], *, model: str, api_key: str,
     )
 
 
-def chat_openai(messages: list[LLMMessage], *, model: str, api_key: str,
-                tools: list[dict] | None = None, system: str = "") -> LLMResponse:
-    """Call OpenAI API."""
+def chat_openai(messages: list[LLMMessage], *, model: str, api_key: str = "",
+                tools: list[dict] | None = None, system: str = "",
+                base_url: str = "", **_) -> LLMResponse:
+    """Call OpenAI-compatible API. Works with OpenAI, LM Studio, vLLM, LocalAI, etc."""
     import openai
 
-    client = openai.OpenAI(api_key=api_key)
+    client_kwargs = {}
+    if api_key:
+        client_kwargs["api_key"] = api_key
+    if base_url:
+        client_kwargs["base_url"] = base_url
+    if not api_key and not base_url:
+        client_kwargs["api_key"] = api_key  # will use OPENAI_API_KEY env var
+    if not api_key and base_url:
+        client_kwargs["api_key"] = "not-needed"  # local servers don't need a key
+
+    client = openai.OpenAI(**client_kwargs)
 
     # Convert messages
     api_messages = []
@@ -320,6 +331,8 @@ PROVIDERS = {
     "openai": chat_openai,
     "gemini": chat_gemini,
     "ollama": chat_ollama,
+    "lmstudio": chat_openai,        # LM Studio is OpenAI-compatible
+    "openai_compatible": chat_openai, # Generic OpenAI-compatible (vLLM, LocalAI, etc.)
 }
 
 DEFAULT_MODELS = {
@@ -327,6 +340,14 @@ DEFAULT_MODELS = {
     "openai": "gpt-4o",
     "gemini": "gemini-2.5-flash",
     "ollama": "llama3.1",
+    "lmstudio": "",       # LM Studio serves whatever model is loaded
+    "openai_compatible": "",
+}
+
+DEFAULT_BASE_URLS = {
+    "ollama": "http://localhost:11434",
+    "lmstudio": "http://localhost:1234/v1",
+    "openai_compatible": "http://localhost:8080/v1",
 }
 
 
@@ -342,9 +363,15 @@ def chat(messages: list[LLMMessage], *, provider: str, model: str = "",
         model = DEFAULT_MODELS.get(provider, "")
 
     call_kwargs = {"messages": messages, "model": model, "tools": tools, "system": system}
-    if provider != "ollama":
+
+    # Pass API key for cloud providers
+    if provider in ("anthropic", "openai", "gemini"):
         call_kwargs["api_key"] = api_key
-    else:
-        call_kwargs["base_url"] = kwargs.get("base_url", "http://localhost:11434")
+    elif provider in ("lmstudio", "openai_compatible"):
+        # OpenAI-compatible local servers
+        call_kwargs["api_key"] = api_key  # often empty, that's fine
+        call_kwargs["base_url"] = kwargs.get("base_url") or DEFAULT_BASE_URLS.get(provider, "")
+    elif provider == "ollama":
+        call_kwargs["base_url"] = kwargs.get("base_url") or DEFAULT_BASE_URLS["ollama"]
 
     return fn(**call_kwargs)

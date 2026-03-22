@@ -4,7 +4,7 @@ import { useSearch } from '../hooks/useSearch'
 import { useAppStore } from '../stores/appStore'
 import { api } from '../lib/api'
 
-function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh }) {
+function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh, selectedIds, onToggleSelect }) {
   const [expanded, setExpanded] = useState({})
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
@@ -30,9 +30,14 @@ function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh }) {
     onRefresh()
   }
 
-  // Drag handlers for notes
   const handleNoteDragStart = (e, blockId) => {
-    e.dataTransfer.setData('text/plain', blockId)
+    // If this block is part of a multi-selection, drag all selected
+    if (selectedIds.size > 1 && selectedIds.has(blockId)) {
+      e.dataTransfer.setData('text/plain', JSON.stringify([...selectedIds]))
+      e.dataTransfer.setData('application/x-nexus-assemble', 'true')
+    } else {
+      e.dataTransfer.setData('text/plain', blockId)
+    }
     e.dataTransfer.effectAllowed = 'move'
   }
 
@@ -49,14 +54,22 @@ function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh }) {
   const handleFolderDrop = async (e, folderId) => {
     e.preventDefault()
     setDragOverId(null)
-    const blockId = e.dataTransfer.getData('text/plain')
-    if (blockId) {
-      await api.updateBlock(blockId, { folder_id: folderId })
+    const raw = e.dataTransfer.getData('text/plain')
+    // Check if it's a multi-select (JSON array)
+    try {
+      const ids = JSON.parse(raw)
+      if (Array.isArray(ids)) {
+        for (const id of ids) await api.updateBlock(id, { folder_id: folderId })
+        onRefresh()
+        return
+      }
+    } catch {}
+    if (raw) {
+      await api.updateBlock(raw, { folder_id: folderId })
       onRefresh()
     }
   }
 
-  // Drop on root area to remove from folder
   const handleRootDragOver = (e) => {
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
@@ -70,27 +83,49 @@ function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh }) {
   const handleRootDrop = async (e) => {
     e.preventDefault()
     setDragOverId(null)
-    const blockId = e.dataTransfer.getData('text/plain')
-    if (blockId) {
-      await api.updateBlock(blockId, { folder_id: '' })
+    const raw = e.dataTransfer.getData('text/plain')
+    try {
+      const ids = JSON.parse(raw)
+      if (Array.isArray(ids)) {
+        for (const id of ids) await api.updateBlock(id, { folder_id: '' })
+        onRefresh()
+        return
+      }
+    } catch {}
+    if (raw) {
+      await api.updateBlock(raw, { folder_id: '' })
       onRefresh()
     }
   }
 
-  const noteButton = (b, depth = 0) => (
-    <button
-      key={b.id}
-      draggable
-      onDragStart={(e) => handleNoteDragStart(e, b.id)}
-      onClick={() => openBlock(b.id)}
-      className={`w-full text-left py-1 text-sm rounded truncate block cursor-grab active:cursor-grabbing ${
-        b.id === activeBlockId ? 'bg-overlay text-accent' : 'text-text hover:bg-overlay'
-      }`}
-      style={{ paddingLeft: depth > 0 ? `${depth * 12 + 20}px` : undefined }}
-    >
-      {b.title || 'Untitled'}
-    </button>
-  )
+  const handleNoteClick = (e, blockId) => {
+    if (e.metaKey || e.ctrlKey) {
+      e.preventDefault()
+      onToggleSelect(blockId)
+    } else {
+      openBlock(blockId)
+    }
+  }
+
+  const noteButton = (b, depth = 0) => {
+    const isSelected = selectedIds.has(b.id)
+    return (
+      <button
+        key={b.id}
+        draggable
+        onDragStart={(e) => handleNoteDragStart(e, b.id)}
+        onClick={(e) => handleNoteClick(e, b.id)}
+        className={`w-full text-left py-1 text-sm rounded truncate block cursor-grab active:cursor-grabbing ${
+          isSelected ? 'bg-accent/20 text-accent' :
+          b.id === activeBlockId ? 'bg-overlay text-accent' : 'text-text hover:bg-overlay'
+        }`}
+        style={{ paddingLeft: depth > 0 ? `${depth * 12 + 20}px` : undefined }}
+      >
+        {isSelected && <span className="inline-block w-3 text-xs text-accent mr-1">*</span>}
+        {b.title || 'Untitled'}
+      </button>
+    )
+  }
 
   const renderFolder = (folder, depth = 0) => {
     const children = childFolders(folder.id)
@@ -158,11 +193,13 @@ function FolderTree({ folders, blocks, openBlock, activeBlockId, onRefresh }) {
           key={b.id}
           draggable
           onDragStart={(e) => handleNoteDragStart(e, b.id)}
-          onClick={() => openBlock(b.id)}
+          onClick={(e) => handleNoteClick(e, b.id)}
           className={`w-full text-left px-2 py-1 text-sm rounded truncate cursor-grab active:cursor-grabbing ${
+            selectedIds.has(b.id) ? 'bg-accent/20 text-accent' :
             b.id === activeBlockId ? 'bg-overlay text-accent' : 'text-text hover:bg-overlay'
           }`}
         >
+          {selectedIds.has(b.id) && <span className="inline-block w-3 text-xs text-accent mr-1">*</span>}
           {b.title || 'Untitled'}
         </button>
       ))}
@@ -176,6 +213,8 @@ export default function Sidebar() {
   const { setActiveBlockId, setView, activeBlockId, pendingProposalCount } = useAppStore()
   const [query, setQuery] = useState('')
   const [folders, setFolders] = useState([])
+  const [selectedIds, setSelectedIds] = useState(new Set())
+  const [assembling, setAssembling] = useState(false)
 
   const fetchFolders = async () => {
     try {
@@ -197,8 +236,33 @@ export default function Sidebar() {
   }, [query, search])
 
   const openBlock = (id) => {
+    setSelectedIds(new Set()) // clear selection on normal click
     setActiveBlockId(id)
     setView('editor')
+  }
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleAssemble = async () => {
+    if (selectedIds.size < 2) return
+    setAssembling(true)
+    try {
+      const block = await api.assembleBlocks([...selectedIds])
+      refresh()
+      setSelectedIds(new Set())
+      setActiveBlockId(block.id)
+      setView('editor')
+    } catch (e) {
+      console.error('Assemble failed:', e)
+    }
+    setAssembling(false)
   }
 
   const createNote = async () => {
@@ -210,6 +274,34 @@ export default function Sidebar() {
   const createFolder = async () => {
     await api.createFolder({ name: 'New Folder' })
     fetchFolders()
+  }
+
+  // Handle drop on the assemble zone
+  const handleAssembleDrop = async (e) => {
+    e.preventDefault()
+    const raw = e.dataTransfer.getData('text/plain')
+    let ids = []
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) ids = parsed
+    } catch {
+      if (raw) ids = [raw]
+    }
+    // Merge with existing selection
+    const allIds = new Set([...selectedIds, ...ids])
+    if (allIds.size >= 2) {
+      setAssembling(true)
+      try {
+        const block = await api.assembleBlocks([...allIds])
+        refresh()
+        setSelectedIds(new Set())
+        setActiveBlockId(block.id)
+        setView('editor')
+      } catch (e) {
+        console.error('Assemble failed:', e)
+      }
+      setAssembling(false)
+    }
   }
 
   return (
@@ -240,6 +332,45 @@ export default function Sidebar() {
           </div>
         )}
       </div>
+
+      {/* Selection bar — appears when 2+ notes selected */}
+      {selectedIds.size >= 2 && (
+        <div
+          className="p-2 border-b flex items-center gap-2"
+          style={{ borderColor: '#313244', background: '#89b4fa10' }}
+          onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }}
+          onDrop={handleAssembleDrop}
+        >
+          <span className="text-xs flex-1" style={{ color: '#89b4fa' }}>
+            {selectedIds.size} selected
+          </span>
+          <button
+            onClick={handleAssemble}
+            disabled={assembling}
+            className="text-xs px-2 py-1 rounded font-medium"
+            style={{ background: '#89b4fa', color: '#1e1e2e' }}
+          >
+            {assembling ? '...' : 'Assemble'}
+          </button>
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="text-xs px-1 py-0.5"
+            style={{ color: '#6c7086' }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Assemble drop zone hint — appears when dragging with 1 selected */}
+      {selectedIds.size === 1 && (
+        <div
+          className="px-3 py-1.5 border-b text-xs"
+          style={{ borderColor: '#313244', color: '#6c7086' }}
+        >
+          Cmd+click more notes to assemble
+        </div>
+      )}
 
       {/* Quick actions */}
       <div className="p-3 space-y-1 border-b border-border">
@@ -272,11 +403,16 @@ export default function Sidebar() {
           {recentBlocks.map((b) => (
             <button
               key={b.id}
-              onClick={() => openBlock(b.id)}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey) { toggleSelect(b.id) }
+                else { openBlock(b.id) }
+              }}
               className={`w-full text-left px-2 py-1 text-sm rounded truncate ${
+                selectedIds.has(b.id) ? 'bg-accent/20 text-accent' :
                 b.id === activeBlockId ? 'bg-overlay text-accent' : 'text-text hover:bg-overlay'
               }`}
             >
+              {selectedIds.has(b.id) && <span className="inline-block w-3 text-xs text-accent mr-1">*</span>}
               {b.title || 'Untitled'}
             </button>
           ))}
@@ -292,6 +428,8 @@ export default function Sidebar() {
           openBlock={openBlock}
           activeBlockId={activeBlockId}
           onRefresh={refreshAll}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
         />
       </div>
     </div>

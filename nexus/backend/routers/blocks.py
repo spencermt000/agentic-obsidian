@@ -60,6 +60,49 @@ def get_backlinks(block_id: str):
         return block_svc.get_backlinks(conn, block_id)
 
 
+# --- Assemble ---
+
+class AssembleRequest(BaseModel):
+    block_ids: list[str]
+    title: str = ""
+
+
+@router.post("/assemble", status_code=201)
+def assemble_blocks(body: AssembleRequest):
+    """Create a new note by assembling multiple atomic notes.
+    Each source note's title becomes a ## heading with its content as body text.
+    Wikilinks back to the source notes are included."""
+    if len(body.block_ids) < 2:
+        raise HTTPException(400, "Need at least 2 blocks to assemble")
+
+    with get_db() as conn:
+        sections = []
+        source_titles = []
+        for bid in body.block_ids:
+            block = conn.execute(
+                "SELECT id, title, content FROM blocks WHERE id = ? AND archived = 0",
+                (bid,)
+            ).fetchone()
+            if not block:
+                continue
+            title = block["title"] or "Untitled"
+            source_titles.append(title)
+            section = f"## [[{title}]]\n\n{block['content']}" if block["content"] else f"## [[{title}]]"
+            sections.append(section)
+
+        if not sections:
+            raise HTTPException(400, "No valid blocks found")
+
+        assembled_content = "\n\n---\n\n".join(sections)
+        assembled_title = body.title or " + ".join(source_titles[:3])
+        if len(source_titles) > 3:
+            assembled_title += f" + {len(source_titles) - 3} more"
+
+        return block_svc.create_block(
+            conn, title=assembled_title, content=assembled_content
+        )
+
+
 # --- Metadata sub-routes ---
 
 class MetadataSet(BaseModel):

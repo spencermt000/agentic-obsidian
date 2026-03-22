@@ -58,12 +58,12 @@ def get_llm_config() -> dict:
         "provider": get_setting("llm.provider", "ollama"),
         "model": get_setting("llm.model", ""),
         "api_key": get_setting("llm.api_key", ""),
-        "ollama_base_url": get_setting("llm.ollama_base_url", "http://localhost:11434"),
+        "base_url": get_setting("llm.base_url", ""),
     }
 
 
 def set_llm_config(provider: str = None, model: str = None,
-                    api_key: str = None, ollama_base_url: str = None):
+                    api_key: str = None, base_url: str = None):
     """Update LLM configuration."""
     if provider is not None:
         set_setting("llm.provider", provider)
@@ -71,5 +71,5 @@ def set_llm_config(provider: str = None, model: str = None,
         set_setting("llm.model", model)
     if api_key is not None:
         set_setting("llm.api_key", api_key)
-    if ollama_base_url is not None:
-        set_setting("llm.ollama_base_url", ollama_base_url)
+    if base_url is not None:
+        set_setting("llm.base_url", base_url)
